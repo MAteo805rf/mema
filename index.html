@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Memorama VR Meta Quest</title>
+    <script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+    <script src="https://unpkg.com/aframe-event-set-component@5.0.0/dist/aframe-event-set-component.min.js"></script>
+  </head>
+  <body>
+    <a-scene>
+      <a-assets>
+        <img id="skyTexture" src="images/timothy-oldfield-luufnHoChRU-unsplash.jpg">
+        <audio id="ambientSound" src="audio/businessstar-poker-player-392184 (1).mp3" preload="auto"></audio>
+        
+        <audio id="soundFlip" src="audio/freesound_community-flipcard-91468.mp3" preload="auto"></audio>
+        <audio id="soundMatch" src="audio/freesound_crunchpixstudio-attack-match-1-394505.mp3" preload="auto"></audio>
+        <audio id="soundError" src="audio/freesound_community-windows-error-sound-effect-35894.mp3" preload="auto"></audio>
+
+        <img id="img1" src="images/cachi.jpg">
+        <img id="img2" src="images/crocito.jpg">
+        <img id="img3" src="images/larose.jpg">
+        <img id="img4" src="images/naiki.jpg">
+        <img id="img5" src="images/sarbi.jpg">
+        <img id="back" src="images/images.jpg">
+      </a-assets>
+
+      <a-entity id="ambient" sound="src: #ambientSound; autoplay: true; loop: true; volume: 0.3"></a-entity>
+      
+      <a-entity id="fxFlip" sound="src: #soundFlip"></a-entity>
+      <a-entity id="fxMatch" sound="src: #soundMatch"></a-entity>
+      <a-entity id="fxError" sound="src: #soundError"></a-entity>
+
+      <a-sky src="#skyTexture"></a-sky>
+      <a-light type="ambient" intensity="0.7"></a-light>
+      <a-light type="directional" position="1 2 3"></a-light>
+
+      <a-entity id="rig" position="0 0 4">
+        <a-entity camera look-controls>
+          <a-text id="scoreText" value="Puntos: 0" position="-1.5 1 -2" color="#FFFFFF" width="4"></a-text>
+          <a-text id="timerText" value="Tiempo: 04:00" position="0.5 1 -2" color="#FF5555" width="4"></a-text>
+        </a-entity>
+
+        <a-entity id="leftHand" oculus-touch-controls="hand: left" raycaster="objects: .card; far: 10" line="color: #00FF00; opacity: 0.5"></a-entity>
+        <a-entity id="rightHand" oculus-touch-controls="hand: right" raycaster="objects: .card; far: 10" line="color: #00FF00; opacity: 0.5"></a-entity>
+      </a-entity>
+
+      <a-entity id="board" position="-2.2 1.5 0"></a-entity>
+
+    </a-scene>
+
+    <script>
+      const board = document.querySelector('#board');
+      const scoreText = document.querySelector('#scoreText');
+      const timerText = document.querySelector('#timerText');
+      
+      const fxFlip = document.querySelector('#fxFlip');
+      const fxMatch = document.querySelector('#fxMatch');
+      const fxError = document.querySelector('#fxError');
+
+      let score = 0;
+      let timeLeft = 180; 
+      let selectedCards = [];
+      let canClick = true;
+      let lastInteractingHand = null;
+
+      const cardData = [
+        { id: 1, img: '#img1' }, { id: 1, img: '#img1' },
+        { id: 2, img: '#img2' }, { id: 2, img: '#img2' },
+        { id: 3, img: '#img3' }, { id: 3, img: '#img3' },
+        { id: 4, img: '#img4' }, { id: 4, img: '#img4' },
+        { id: 5, img: '#img5' }, { id: 5, img: '#img5' }
+      ];
+
+      cardData.sort(() => Math.random() - 0.5);
+
+      // Función para activar vibración en el mando que hizo click
+      function triggerVibration(intensity, duration) {
+        if (lastInteractingHand && lastInteractingHand.components['oculus-touch-controls']) {
+          const gamepad = lastInteractingHand.components['oculus-touch-controls'].pulse(intensity, duration);
+        }
+      }
+
+      cardData.forEach((data, index) => {
+        const row = Math.floor(index / 5);
+        const col = index % 5;
+        
+        const card = document.createElement('a-entity');
+        card.setAttribute('position', `${col * 1.1} ${-row * 1.6} 0`);
+        card.setAttribute('class', 'card');
+        card.dataset.cardId = data.id;
+        card.dataset.flipped = "false";
+
+        const front = document.createElement('a-plane');
+        front.setAttribute('src', data.img);
+        front.setAttribute('width', '1');
+        front.setAttribute('height', '1.5');
+        front.setAttribute('rotation', '0 180 0');
+
+        const back = document.createElement('a-plane');
+        back.setAttribute('src', '#back');
+        back.setAttribute('width', '1');
+        back.setAttribute('height', '1.5');
+        back.setAttribute('position', '0 0 0.01');
+
+        card.appendChild(front);
+        card.appendChild(back);
+        board.appendChild(card);
+
+        card.addEventListener('click', function(evt) {
+          if (!canClick || card.dataset.flipped === "true") return;
+
+          // Guardar qué mano disparó el evento para la vibración
+          lastInteractingHand = evt.detail.cursorEl;
+
+          // Vibración suave al tocar la carta
+          triggerVibration(0.5, 100);
+
+          fxFlip.components.sound.stopSound();
+          fxFlip.components.sound.playSound();
+
+          flipCard(card, true);
+          selectedCards.push(card);
+
+          if (selectedCards.length === 2) {
+            canClick = false;
+            checkMatch();
+          }
+        });
+      });
+
+      function flipCard(card, showFront) {
+        const targetRotation = showFront ? "0 180 0" : "0 0 0";
+        card.setAttribute('animation', {
+          property: 'rotation',
+          to: targetRotation,
+          dur: 500,
+          easing: 'easeOutQuad'
+        });
+        card.dataset.flipped = showFront ? "true" : "false";
+      }
+
+      function checkMatch() {
+        const [card1, card2] = selectedCards;
+        
+        if (card1.dataset.cardId === card2.dataset.cardId) {
+          setTimeout(() => {
+            fxMatch.components.sound.playSound();
+            // Vibración doble de éxito
+            triggerVibration(0.8, 200);
+          }, 300);
+          
+          score += 10;
+          scoreText.setAttribute('value', `Puntos: ${score}`);
+          selectedCards = [];
+          canClick = true;
+          if(score === 50) alert("¡Felicidades, ganaste!");
+        } else {
+          setTimeout(() => {
+            fxError.components.sound.playSound();
+            // Vibración de error un poco más larga
+            triggerVibration(1.0, 300);
+            
+            flipCard(card1, false);
+            flipCard(card2, false);
+            selectedCards = [];
+            canClick = true;
+          }, 1000);
+        }
+      }
+
+      const timerInterval = setInterval(() => {
+        timeLeft--;
+        const minutes = Math.floor(timeLeft / 60);
+        const seconds = timeLeft % 60;
+        timerText.setAttribute('value', `Tiempo: ${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`);
+
+        if (timeLeft <= 0) {
+          clearInterval(timerInterval);
+          canClick = false;
+          alert("¡Tiempo agotado!");
+        }
+      }, 1000);
+    </script>
+  </body>
+</html>
